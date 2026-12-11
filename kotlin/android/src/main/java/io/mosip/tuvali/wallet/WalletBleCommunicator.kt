@@ -63,6 +63,8 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
 
   private val retryDiscoverServices = BackOffStrategy(maxRetryLimit = 5)
 
+  private val connectionSubscriptions: SubscriptionSequence
+
   private enum class CentralCallbacks {
     ON_DESTROY_SUCCESS_CALLBACK
   }
@@ -81,6 +83,13 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
     central = Central(context, this@WalletBleCommunicator)
     handlerThread.start()
     transferHandler = TransferHandler(handlerThread.looper, central, VerifierBleCommunicator.SERVICE_UUID, this@WalletBleCommunicator)
+    connectionSubscriptions = SubscriptionSequence(
+      subscribe = { charUUID -> central.subscribe(VerifierBleCommunicator.SERVICE_UUID, charUUID) },
+      onComplete = {
+        eventEmitter.emitEvent(ConnectedEvent())
+        writeToIdentifyRequest()
+      }
+    )
   }
 
   fun stop(onDestroy: () -> Unit) {
@@ -175,9 +184,14 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   override fun onRequestMTUSuccess(mtu: Int) {
     Log.d(logTag, "onRequestMTUSuccess")
     maxDataBytes = mtu
-    central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.DISCONNECT_CHAR_UUID)
-    eventEmitter.emitEvent(ConnectedEvent())
-    writeToIdentifyRequest()
+    // Subscribe before the verifier can send anything, as the iOS wallet does
+    connectionSubscriptions.start(
+      listOf(
+        GattService.DISCONNECT_CHAR_UUID,
+        GattService.TRANSFER_REPORT_RESPONSE_CHAR_UUID,
+        GattService.VERIFICATION_STATUS_CHAR_UUID
+      )
+    )
   }
 
   override fun onRequestMTUFailure(errorCode: Int) {
@@ -192,11 +206,12 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   override fun onReadFailure(charUUID: UUID?, err: Int) {}
 
   override fun onSubscriptionSuccess(charUUID: UUID) {
-    // Do nothing
+    connectionSubscriptions.onResult(charUUID)
   }
 
   override fun onSubscriptionFailure(charUUID: UUID, err: Int) {
-    //TODO: Close and send event to higher layer
+    Log.d(logTag, "Failed to subscribe to $charUUID with err: $err, continuing")
+    connectionSubscriptions.onResult(charUUID)
   }
 
   override fun onDeviceDisconnected(isManualDisconnect: Boolean) {
@@ -235,10 +250,6 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
       }
       GattService.SUBMIT_RESPONSE_CHAR_UUID -> {
         transferHandler.sendMessage(ResponseChunkWriteSuccessMessage())
-      }
-      GattService.TRANSFER_REPORT_REQUEST_CHAR_UUID -> {
-        central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.TRANSFER_REPORT_RESPONSE_CHAR_UUID)
-        central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.VERIFICATION_STATUS_CHAR_UUID)
       }
     }
   }
