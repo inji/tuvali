@@ -70,19 +70,16 @@ class Controller(val context: Context) {
   }
 
   fun subscribe(subscribeMessage: SubscribeMessage) {
-    val subscribed = gattClient?.subscribe(
+    val client = gattClient ?: return messageSender.sendMessage(
+      SubscribeFailureMessage(subscribeMessage.charUUID, BluetoothGatt.GATT_FAILURE)
+    )
+    client.subscribe(
       subscribeMessage.serviceUUID,
       subscribeMessage.charUUID,
-      this::onNotificationReceived
+      this::onNotificationReceived,
+      { charUUID -> messageSender.sendMessage(SubscribeSuccessMessage(charUUID)) },
+      { charUUID, err -> messageSender.sendMessage(SubscribeFailureMessage(charUUID, err)) }
     )
-
-    if (subscribed == true) {
-      messageSender.sendMessage(SubscribeSuccessMessage(subscribeMessage.charUUID))
-    } else {
-      messageSender.sendMessage(SubscribeFailureMessage(subscribeMessage.charUUID,
-        BluetoothGatt.GATT_FAILURE
-      ))
-    }
   }
 
   fun unsubscribe(unsubscribeMessage: UnsubscribeMessage) {

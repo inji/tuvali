@@ -6,6 +6,9 @@ import android.bluetooth.BluetoothGatt.*
 import android.content.Context
 import android.util.Log
 import java.util.*
+import io.mosip.tuvali.ble.central.coroutine.CCCD_ENABLE_INDICATIONS
+import io.mosip.tuvali.ble.central.coroutine.CCCD_ENABLE_NOTIFICATIONS
+import io.mosip.tuvali.ble.central.coroutine.CCCD_UUID
 import io.mosip.tuvali.transfer.Util.Companion.getLogTag
 import kotlin.math.min
 
@@ -24,6 +27,8 @@ class GattClient(var context: Context) {
   private lateinit var onWriteSuccess: (BluetoothDevice?, UUID) -> Unit
   private lateinit var onDeviceDisconnected: () -> Unit
   private lateinit var onDeviceConnected: (BluetoothDevice) -> Unit
+  private var onSubscribeSuccess: ((UUID) -> Unit)? = null
+  private var onSubscribeFailure: ((UUID, Int) -> Unit)? = null
   private var peripheral: BluetoothDevice? = null
   private var bluetoothGatt: BluetoothGatt? = null
   private val logTag = getLogTag(javaClass.simpleName)
@@ -88,6 +93,18 @@ class GattClient(var context: Context) {
         } else {
           Log.d(logTag, "Notification receiver callback is not set")
         }
+      }
+    }
+
+    override fun onDescriptorWrite(gatt: BluetoothGatt?, descriptor: BluetoothGattDescriptor?, status: Int) {
+      val charUUID = descriptor?.characteristic?.uuid ?: return
+      if (descriptor.uuid != CCCD_UUID) return
+      if (status == GATT_SUCCESS) {
+        Log.i(logTag, "Subscribed to $charUUID")
+        onSubscribeSuccess?.invoke(charUUID)
+      } else {
+        Log.i(logTag, "Failed to subscribe to $charUUID with status: $status")
+        onSubscribeFailure?.invoke(charUUID, status)
       }
     }
 
@@ -243,31 +260,38 @@ class GattClient(var context: Context) {
     }
   }
 
+  // An iOS verifier only sends to, and can only notice the disconnect of, a central that wrote the CCCD
   @SuppressLint("MissingPermission")
   fun subscribe(
     serviceUUID: UUID,
     charUUID: UUID,
-    onNotificationReceived: (UUID, ByteArray) -> Unit
-  ): Boolean {
+    onNotificationReceived: (UUID, ByteArray) -> Unit,
+    onSuccess: (UUID) -> Unit,
+    onFailure: (UUID, Int) -> Unit
+  ) {
     this.onNotificationReceived = onNotificationReceived
+    val gatt = bluetoothGatt
+    val characteristic = gatt?.getService(serviceUUID)?.getCharacteristic(charUUID)
+    if (gatt == null || characteristic == null || !gatt.setCharacteristicNotification(characteristic, true)) {
+      Log.d(logTag, "Failed to subscribe to $charUUID")
+      return onFailure(charUUID, GATT_FAILURE)
+    }
 
-    try {
-      val service = bluetoothGatt!!.getService(serviceUUID)
-      val characteristic = service.getCharacteristic(charUUID)
-      val notificationsEnabled = bluetoothGatt!!.setCharacteristicNotification(characteristic, true)
+    // Tuvali's Android verifier has no CCCD and sends regardless
+    val cccd = characteristic.getDescriptor(CCCD_UUID) ?: return onSuccess(charUUID)
 
-      return if (notificationsEnabled) {
-        true
-      } else {
-        Log.d(logTag, "Failed to subscribe to $charUUID")
-        false
-      }
-
-    } catch (e: Error) {
-      return false
+    this.onSubscribeSuccess = onSuccess
+    this.onSubscribeFailure = onFailure
+    cccd.value = if (characteristic.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0) {
+      CCCD_ENABLE_NOTIFICATIONS
+    } else {
+      CCCD_ENABLE_INDICATIONS
+    }
+    if (!gatt.writeDescriptor(cccd)) {
+      Log.d(logTag, "Failed to start the CCCD write for $charUUID")
+      onFailure(charUUID, GATT_FAILURE)
     }
   }
-
 
   @SuppressLint("MissingPermission")
   fun unsubscribe(
