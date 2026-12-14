@@ -41,11 +41,6 @@ import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
-// CCCD values are 16-bit little-endian: 0x0001 enables notifications, 0x0002 indications
-private val CCCD_ENABLE_NOTIFICATIONS = byteArrayOf(0x01, 0x00)
-private val CCCD_ENABLE_INDICATIONS = byteArrayOf(0x02, 0x00)
-private val CCCD_DISABLE = byteArrayOf(0x00, 0x00)
-
 /**
  * A Bluetooth LE GATT client where each operation suspends until Android's callback arrives.
  *
