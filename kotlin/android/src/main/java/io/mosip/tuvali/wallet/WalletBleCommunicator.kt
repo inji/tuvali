@@ -50,6 +50,8 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   private var secretsTranslator: SecretsTranslator? = null
 
   private var advPayload: ByteArray? = null
+  private var advName: String? = null
+  private var qrVerifierPK: ByteArray? = null
   private var transferHandler: TransferHandler
   private val handlerThread = HandlerThread("TransferHandlerThread", Process.THREAD_PRIORITY_DEFAULT)
 
@@ -60,6 +62,8 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   private val mtuValues = arrayOf(512, 185, 100)
 
   private val retryDiscoverServices = BackOffStrategy(maxRetryLimit = 5)
+
+  private val connectionSubscriptions: SubscriptionSequence
 
   private enum class CentralCallbacks {
     ON_DESTROY_SUCCESS_CALLBACK
@@ -79,6 +83,13 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
     central = Central(context, this@WalletBleCommunicator)
     handlerThread.start()
     transferHandler = TransferHandler(handlerThread.looper, central, VerifierBleCommunicator.SERVICE_UUID, this@WalletBleCommunicator)
+    connectionSubscriptions = SubscriptionSequence(
+      subscribe = { charUUID -> central.subscribe(VerifierBleCommunicator.SERVICE_UUID, charUUID) },
+      onComplete = {
+        eventEmitter.emitEvent(ConnectedEvent())
+        writeToIdentifyRequest()
+      }
+    )
   }
 
   fun stop(onDestroy: () -> Unit) {
@@ -115,28 +126,19 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
       val scanResponsePayload = scanRecord?.getServiceData(ParcelUuid(VerifierBleCommunicator.SCAN_RESPONSE_SERVICE_UUID))
       val advertisementPayload = scanRecord?.getServiceData(ParcelUuid(VerifierBleCommunicator.SERVICE_UUID))
 
-      if (advertisementPayload != null && isSameAdvPayload(advertisementPayload) && scanResponsePayload != null) {
-        setVerifierPK(advertisementPayload, scanResponsePayload)
+      val matchedVerifierPK = matchingVerifierKey(
+        advertisementPayload, scanResponsePayload, scanRecord?.deviceName, advPayload, advName, qrVerifierPK
+      )
+
+      if (matchedVerifierPK != null) {
+        this.verifierPK = matchedVerifierPK
+        Log.d(logTag, "Public Key of Verifier: ${Hex.toHexString(verifierPK)}")
         central.connect(device)
         connectionState = VerifierConnectionState.CONNECTING
       } else {
        Log.d(logTag, "AdvIdentifier($advPayload) is not matching with peripheral device adv")
       }
     }
-  }
-
-  private fun setVerifierPK(advertisementPayload: ByteArray, scanResponsePayload: ByteArray) {
-    val first5BytesOfPkFromBLE = advertisementPayload.takeLast(5).toByteArray()
-    this.verifierPK = first5BytesOfPkFromBLE + scanResponsePayload
-
-    Log.d(logTag, "Public Key of Verifier: ${Hex.toHexString(verifierPK)}")
-  }
-
-  private fun isSameAdvPayload(advertisementPayload: ByteArray): Boolean {
-    this.advPayload?.let {
-      return it contentEquals advertisementPayload
-    }
-    return false
   }
 
   override fun onDeviceConnected(device: BluetoothDevice) {
@@ -182,9 +184,14 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   override fun onRequestMTUSuccess(mtu: Int) {
     Log.d(logTag, "onRequestMTUSuccess")
     maxDataBytes = mtu
-    central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.DISCONNECT_CHAR_UUID)
-    eventEmitter.emitEvent(ConnectedEvent())
-    writeToIdentifyRequest()
+    // Subscribe before the verifier can send anything, as the iOS wallet does
+    connectionSubscriptions.start(
+      listOf(
+        GattService.DISCONNECT_CHAR_UUID,
+        GattService.TRANSFER_REPORT_RESPONSE_CHAR_UUID,
+        GattService.VERIFICATION_STATUS_CHAR_UUID
+      )
+    )
   }
 
   override fun onRequestMTUFailure(errorCode: Int) {
@@ -199,11 +206,12 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   override fun onReadFailure(charUUID: UUID?, err: Int) {}
 
   override fun onSubscriptionSuccess(charUUID: UUID) {
-    // Do nothing
+    connectionSubscriptions.onResult(charUUID)
   }
 
   override fun onSubscriptionFailure(charUUID: UUID, err: Int) {
-    //TODO: Close and send event to higher layer
+    Log.d(logTag, "Failed to subscribe to $charUUID with err: $err, continuing")
+    connectionSubscriptions.onResult(charUUID)
   }
 
   override fun onDeviceDisconnected(isManualDisconnect: Boolean) {
@@ -242,10 +250,6 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
       }
       GattService.SUBMIT_RESPONSE_CHAR_UUID -> {
         transferHandler.sendMessage(ResponseChunkWriteSuccessMessage())
-      }
-      GattService.TRANSFER_REPORT_REQUEST_CHAR_UUID -> {
-        central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.TRANSFER_REPORT_RESPONSE_CHAR_UUID)
-        central.subscribe(VerifierBleCommunicator.SERVICE_UUID, GattService.VERIFICATION_STATUS_CHAR_UUID)
       }
     }
   }
@@ -309,6 +313,8 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
 
   fun setAdvPayload(advIdentifier: String, verifierPK: String) {
     this.advPayload = AdvertisementPayload.getAdvPayload(advIdentifier, verifierPK)
+    this.advName = advIdentifier
+    this.qrVerifierPK = Hex.decode(verifierPK)
   }
 
   fun sendData(payload: String) {
