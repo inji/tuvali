@@ -93,7 +93,7 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   }
 
   fun stop(onDestroy: () -> Unit) {
-    connectionSubscriptions.cancel()
+    connectionSubscriptions.close()
     callbacks[CentralCallbacks.ON_DESTROY_SUCCESS_CALLBACK] = onDestroy
     central.stop()
     handlerThread.quitSafely()

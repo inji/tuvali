@@ -8,9 +8,11 @@ internal class SubscriptionSequence(
   private val onComplete: () -> Unit,
 ) {
   private val pending = ArrayDeque<UUID>()
+  private var closed = false
 
   @Synchronized
   fun start(characteristics: List<UUID>) {
+    if (closed) return
     pending.clear()
     pending.addAll(characteristics)
     subscribeNextOrComplete()
@@ -26,6 +28,12 @@ internal class SubscriptionSequence(
 
   @Synchronized
   fun cancel() {
+    pending.clear()
+  }
+
+  @Synchronized
+  fun close() {
+    closed = true
     pending.clear()
   }
 
