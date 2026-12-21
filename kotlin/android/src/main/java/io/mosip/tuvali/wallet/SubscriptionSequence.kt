@@ -9,6 +9,7 @@ internal class SubscriptionSequence(
 ) {
   private val pending = ArrayDeque<UUID>()
 
+  @Synchronized
   fun start(characteristics: List<UUID>) {
     pending.clear()
     pending.addAll(characteristics)
@@ -16,10 +17,16 @@ internal class SubscriptionSequence(
   }
 
   // The central also reports unsubscribe results here, so only the awaited one moves the sequence on
+  @Synchronized
   fun onResult(charUUID: UUID) {
     if (pending.firstOrNull() != charUUID) return
     pending.removeFirst()
     subscribeNextOrComplete()
+  }
+
+  @Synchronized
+  fun cancel() {
+    pending.clear()
   }
 
   private fun subscribeNextOrComplete() {

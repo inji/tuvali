@@ -60,4 +60,15 @@ class SubscriptionSequenceTest {
 
     assertEquals(1, completions)
   }
+
+  @Test
+  fun `does not complete for a result that arrives after it was cancelled`() {
+    sequence.start(listOf(first, second))
+    sequence.onResult(first)
+    sequence.cancel()
+
+    sequence.onResult(second)
+
+    assertEquals(0, completions)
+  }
 }

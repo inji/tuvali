@@ -93,6 +93,7 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   }
 
   fun stop(onDestroy: () -> Unit) {
+    connectionSubscriptions.cancel()
     callbacks[CentralCallbacks.ON_DESTROY_SUCCESS_CALLBACK] = onDestroy
     central.stop()
     handlerThread.quitSafely()
@@ -215,6 +216,7 @@ class WalletBleCommunicator(context: Context, private val eventEmitter: EventEmi
   }
 
   override fun onDeviceDisconnected(isManualDisconnect: Boolean) {
+    connectionSubscriptions.cancel()
     synchronized(connectionMutex) {
       connectionState = VerifierConnectionState.NOT_CONNECTED
       if (!isManualDisconnect) {
