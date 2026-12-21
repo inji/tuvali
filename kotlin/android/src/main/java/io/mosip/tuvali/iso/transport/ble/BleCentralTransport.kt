@@ -5,6 +5,7 @@ import io.mosip.tuvali.ble.central.coroutine.GattConnectionState
 import io.mosip.tuvali.ble.central.coroutine.GattOperation
 import io.mosip.tuvali.ble.central.coroutine.LinkLossReason
 import io.mosip.tuvali.ble.central.coroutine.SuspendingGattClient
+import io.mosip.tuvali.iso.exception.GattAttributeNotFoundException
 import io.mosip.tuvali.iso.exception.GattDisconnectedException
 import io.mosip.tuvali.iso.exception.GattOperationFailedException
 import io.mosip.tuvali.iso.exception.IsoTransportException
@@ -131,7 +132,7 @@ internal class BleCentralTransport(
     val service = candidate.findService(serviceUuid)
     Characteristics.ALL.forEach { characteristic ->
       if (service.getCharacteristic(characteristic) == null) {
-        throw IsoTransportException("Reader service has no characteristic $characteristic")
+        throw GattAttributeNotFoundException("Reader characteristic $characteristic")
       }
     }
     return candidate.read(serviceUuid, Characteristics.IDENT).contentEquals(expectedIdent)

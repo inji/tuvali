@@ -2,6 +2,7 @@ package io.mosip.tuvali.iso.transport.ble
 
 import io.mosip.tuvali.ble.central.coroutine.GattOperation
 import io.mosip.tuvali.ble.central.coroutine.LinkLossReason
+import io.mosip.tuvali.iso.exception.GattAttributeNotFoundException
 import io.mosip.tuvali.iso.exception.GattDisconnectedException
 import io.mosip.tuvali.iso.exception.GattOperationFailedException
 import io.mosip.tuvali.iso.exception.GattOperationTimeoutException
@@ -90,12 +91,12 @@ class BleCentralTransportTest {
   }
 
   @Test
-  fun `open throws IsoTransportException and closes the connection when a Table 12 characteristic is missing`() = runTest {
+  fun `open throws GattAttributeNotFoundException and closes the connection when a Table 12 characteristic is missing`() = runTest {
     val reader = reader(missingCharacteristic = READER_IDENT)
 
     val failure = runCatching { transport().open() }.exceptionOrNull()
 
-    assertTrue(failure is IsoTransportException)
+    assertTrue(failure is GattAttributeNotFoundException)
     assertTrue(reader.wasClosed)
   }
 
