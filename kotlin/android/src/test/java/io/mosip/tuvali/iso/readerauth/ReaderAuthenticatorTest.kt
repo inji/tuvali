@@ -13,6 +13,7 @@ import io.mosip.tuvali.iso.cbor.encodeCbor
 import io.mosip.tuvali.testutils.SessionTestVectors
 import io.mosip.tuvali.testutils.hexToBytes
 import io.mosip.tuvali.testutils.items
+import io.mosip.tuvali.testutils.toHex
 import java.io.ByteArrayInputStream
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
@@ -62,6 +63,19 @@ class ReaderAuthenticatorTest {
 
     assertTrue(trust is ReaderTrust.Verified)
     assertEquals(2, (trust as ReaderTrust.Verified).certificateChain.size)
+  }
+
+  @Test
+  fun `check returns Verified when the trusted intermediate is followed by its root in the chain`() {
+    val (leaf, intermediate) = x5chainOf(readerAuth("twoCertChain"))
+    // [leaf, intermediate, root], with only the intermediate trusted
+    val leafToRoot = cborMapOf(33L to cborArrayOf(leaf, intermediate, root.encoded))
+
+    val trust = authenticator(anchors = listOf(certificate(intermediate.toHex()))).check(
+      rebuild(readerAuth("twoCertChain"), unprotectedHeader = leafToRoot), transcript, mdlItemsRequest,
+    )
+
+    assertTrue(trust is ReaderTrust.Verified)
   }
 
   @Test

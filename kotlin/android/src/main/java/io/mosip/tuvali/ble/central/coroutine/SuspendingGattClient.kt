@@ -106,7 +106,6 @@ internal class SuspendingGattClient(
       mutableConnectionState.value = GattConnectionState.Disconnected
       throw exception
     }
-    mutableConnectionState.value = GattConnectionState.Connected
     gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
   }
 
@@ -403,7 +402,12 @@ internal class SuspendingGattClient(
 
     override fun onConnectionStateChange(callbackGatt: BluetoothGatt?, status: Int, newState: Int) {
       when (newState) {
-        BluetoothProfile.STATE_CONNECTED -> completeFromCallback(GattOperation.CONNECT, null, status) { Unit }
+        BluetoothProfile.STATE_CONNECTED -> {
+          if (status == BluetoothGatt.GATT_SUCCESS) {
+            mutableConnectionState.compareAndSet(GattConnectionState.Connecting, GattConnectionState.Connected)
+          }
+          completeFromCallback(GattOperation.CONNECT, null, status) { Unit }
+        }
         BluetoothProfile.STATE_DISCONNECTED -> {
           if (connectionState.value == GattConnectionState.Connecting) {
             val failure = GattOperationFailedException(GattOperation.CONNECT, "disconnected with status $status")

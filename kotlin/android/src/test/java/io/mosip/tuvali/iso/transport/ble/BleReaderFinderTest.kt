@@ -7,7 +7,10 @@ import io.mosip.tuvali.testutils.ble.MockAndroidBluetooth
 import io.mosip.tuvali.testutils.ble.MockBleScanning
 import io.mosip.tuvali.testutils.ble.startOperation
 import java.util.UUID
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -105,6 +108,18 @@ class BleReaderFinderTest {
     val finding = startOperation { finder.findReader(sessionUuid, emptySet()) }
 
     finding.cancel()
+    runCurrent()
+
+    assertFalse(scanning.isScanning)
+    assertFalse(bluetooth.hasRegisteredReceiver)
+  }
+
+  @Test
+  fun `findReader leaves no scan or Bluetooth listener running when cancelled before the scan starts`() = runTest {
+    launch(start = CoroutineStart.UNDISPATCHED) {
+      coroutineContext.job.cancel()
+      finder.findReader(sessionUuid, emptySet())
+    }
     runCurrent()
 
     assertFalse(scanning.isScanning)

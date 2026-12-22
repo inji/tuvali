@@ -230,8 +230,7 @@ internal class ReaderAuthenticator(
   /** Null when the chain leads to a trusted root; otherwise why it does not. */
   private fun chainProblem(chain: List<X509Certificate>): String? {
     if (trustAnchors.isEmpty()) return "No trusted reader roots are configured"
-    // the path holds the chain without any certificate that is itself a trust anchor
-    val path = chain.filterNot { certificate -> certificate in trustAnchors }
+    val path = chain.takeWhile { certificate -> certificate !in trustAnchors }
     val parameters = PKIXParameters(trustAnchors.map { TrustAnchor(it, null) }.toSet()).apply {
       isRevocationEnabled = false
       date = now()
@@ -245,12 +244,14 @@ internal class ReaderAuthenticator(
     }
   }
 
-  private fun commonNameOf(certificate: X509Certificate): String? {
-    val subject = X500Name.getInstance(certificate.subjectX500Principal.encoded)
-    return subject.getRDNs(BCStyle.CN).firstOrNull()?.first?.value?.toString()
-  }
-
   private class ReaderAuthRejected(val reason: String) : Exception(reason)
 
   private fun reject(reason: String): Nothing = throw ReaderAuthRejected(reason)
+}
+
+internal fun commonNameOf(certificate: X509Certificate): String? {
+  val subject = X500Name.getInstance(certificate.subjectX500Principal.encoded)
+  return subject.getRDNs(BCStyle.CN).firstOrNull()
+    ?.typesAndValues?.firstOrNull { attribute -> attribute.type == BCStyle.CN }
+    ?.value?.toString()
 }
