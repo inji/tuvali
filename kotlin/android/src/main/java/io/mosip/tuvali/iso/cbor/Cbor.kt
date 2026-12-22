@@ -189,6 +189,7 @@ private fun checkStructure(encodedCbor: ByteArray, strict: Boolean = false) {
   // (indefiniteLength for containers that end with a break byte instead of a count)
   val itemsStillExpected = ArrayDeque<Long>()
   var readPosition = 0
+  var afterTag = false
 
   fun bytesRemaining(): Long = (encodedCbor.size - readPosition).toLong()
 
@@ -250,6 +251,10 @@ private fun checkStructure(encodedCbor: ByteArray, strict: Boolean = false) {
     if (isIndefinite && majorType !in MAJOR_TYPE_BYTE_STRING..MAJOR_TYPE_MAP) {
       throw CborDecodingException("Indefinite length not allowed for major type $majorType")
     }
+    if (afterTag && majorType == MAJOR_TYPE_SIMPLE_OR_FLOAT && additionalInfo <= ONE_BYTE_ARGUMENT) {
+      throw CborDecodingException("Tagged simple value")
+    }
+    afterTag = majorType == MAJOR_TYPE_TAG
 
     when (majorType) {
       MAJOR_TYPE_UNSIGNED_INTEGER, MAJOR_TYPE_NEGATIVE_INTEGER, MAJOR_TYPE_SIMPLE_OR_FLOAT -> markItemComplete()

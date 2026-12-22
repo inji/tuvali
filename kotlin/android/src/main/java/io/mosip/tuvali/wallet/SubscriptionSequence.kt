@@ -8,18 +8,33 @@ internal class SubscriptionSequence(
   private val onComplete: () -> Unit,
 ) {
   private val pending = ArrayDeque<UUID>()
+  private var closed = false
 
+  @Synchronized
   fun start(characteristics: List<UUID>) {
+    if (closed) return
     pending.clear()
     pending.addAll(characteristics)
     subscribeNextOrComplete()
   }
 
   // The central also reports unsubscribe results here, so only the awaited one moves the sequence on
+  @Synchronized
   fun onResult(charUUID: UUID) {
     if (pending.firstOrNull() != charUUID) return
     pending.removeFirst()
     subscribeNextOrComplete()
+  }
+
+  @Synchronized
+  fun cancel() {
+    pending.clear()
+  }
+
+  @Synchronized
+  fun close() {
+    closed = true
+    pending.clear()
   }
 
   private fun subscribeNextOrComplete() {

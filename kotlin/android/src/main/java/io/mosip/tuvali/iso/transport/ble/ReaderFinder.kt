@@ -50,10 +50,6 @@ internal class BleReaderFinder(private val context: Context) : ReaderFinder {
         continuation.resumeWith(result)
       }
 
-      continuation.invokeOnCancellation {
-        if (finished.compareAndSet(false, true)) stopEverything()
-      }
-
       bluetoothStateReceiver = BluetoothStateChangeReceiver { _, _ ->
         finish(Result.failure(GattDisconnectedException(LinkLossReason.BLUETOOTH_TURNED_OFF)))
       }.also { receiver -> context.registerReceiver(receiver, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED)) }
@@ -70,6 +66,10 @@ internal class BleReaderFinder(private val context: Context) : ReaderFinder {
       } catch (exception: SecurityException) {
         Log.e(logTag, "Scan not permitted: ${exception.message}")
         finish(Result.failure(exception))
+      }
+
+      continuation.invokeOnCancellation {
+        if (finished.compareAndSet(false, true)) stopEverything()
       }
     }
   }

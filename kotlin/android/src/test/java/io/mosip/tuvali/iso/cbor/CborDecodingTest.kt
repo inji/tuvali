@@ -213,4 +213,22 @@ class CborDecodingTest {
 
     assertThrows(CborDecodingException::class.java) { decodeCbor(deeplyNested) }
   }
+
+  @Test
+  fun `decodeCbor throws CborDecodingException when a tag is attached to a simple value`() {
+    // 0(null)
+    val taggedNull = "c0f6".hexToBytes()
+
+    assertThrows(CborDecodingException::class.java) { decodeCbor(taggedNull) }
+  }
+
+  @Test
+  fun `decodeCbor leaves the shared null value untagged after rejecting a tagged null`() {
+    // 0(null)
+    val taggedNull = "c0f6".hexToBytes()
+
+    runCatching { decodeCbor(taggedNull) }
+
+    assertEquals("f6", encodeCbor(SimpleValue.NULL).toHex())
+  }
 }

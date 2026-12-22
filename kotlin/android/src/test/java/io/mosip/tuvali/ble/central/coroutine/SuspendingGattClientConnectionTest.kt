@@ -91,6 +91,30 @@ class SuspendingGattClientConnectionTest {
   }
 
   @Test
+  fun `connectionState becomes Lost when the link drops before connect resumes`() = runTest {
+    val connecting = startOperation { client.connect(bluetooth.device) }
+    bluetooth.reportConnected()
+    bluetooth.reportDisconnected()
+
+    connecting.await()
+
+    assertEquals(GattConnectionState.Lost(LinkLossReason.REMOTE_DISCONNECTED), client.connectionState.value)
+  }
+
+  @Test
+  fun `discoverServices throws GattDisconnectedException at once when the link dropped before connect resumed`() = runTest {
+    val connecting = startOperation { client.connect(bluetooth.device) }
+    bluetooth.reportConnected()
+    bluetooth.reportDisconnected()
+    connecting.await()
+
+    val failure = runCatching { client.discoverServices() }.exceptionOrNull()
+
+    assertTrue(failure is GattDisconnectedException)
+    assertEquals(0L, testScheduler.currentTime)
+  }
+
+  @Test
   fun `connectionState becomes Lost with BluetoothTurnedOff when Bluetooth is switched off while idle`() = runTest {
     connectSuccessfully(client, bluetooth)
 

@@ -60,4 +60,44 @@ class SubscriptionSequenceTest {
 
     assertEquals(1, completions)
   }
+
+  @Test
+  fun `does not complete for a result that arrives after it was cancelled`() {
+    sequence.start(listOf(first, second))
+    sequence.onResult(first)
+    sequence.cancel()
+
+    sequence.onResult(second)
+
+    assertEquals(0, completions)
+  }
+
+  @Test
+  fun `start subscribes to nothing after the sequence is closed`() {
+    sequence.close()
+
+    sequence.start(listOf(first, second))
+
+    assertEquals(emptyList<UUID>(), subscribeCalls)
+  }
+
+  @Test
+  fun `does not complete for a result that arrives after it was closed`() {
+    sequence.start(listOf(first))
+    sequence.close()
+
+    sequence.onResult(first)
+
+    assertEquals(0, completions)
+  }
+
+  @Test
+  fun `start subscribes again after a cancel`() {
+    sequence.start(listOf(first))
+    sequence.cancel()
+
+    sequence.start(listOf(second))
+
+    assertEquals(listOf(first, second), subscribeCalls)
+  }
 }
