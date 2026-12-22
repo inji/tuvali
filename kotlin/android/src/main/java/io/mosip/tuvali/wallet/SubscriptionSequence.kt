@@ -7,38 +7,44 @@ internal class SubscriptionSequence(
   private val subscribe: (UUID) -> Unit,
   private val onComplete: () -> Unit,
 ) {
+  private val lock = Any()
   private val pending = ArrayDeque<UUID>()
   private var closed = false
 
-  @Synchronized
   fun start(characteristics: List<UUID>) {
-    if (closed) return
-    pending.clear()
-    pending.addAll(characteristics)
-    subscribeNextOrComplete()
+    val nextStep = synchronized(lock) {
+      if (closed) return
+      pending.clear()
+      pending.addAll(characteristics)
+      takeNextStep()
+    }
+    nextStep()
   }
 
   // The central also reports unsubscribe results here, so only the awaited one moves the sequence on
-  @Synchronized
   fun onResult(charUUID: UUID) {
-    if (pending.firstOrNull() != charUUID) return
-    pending.removeFirst()
-    subscribeNextOrComplete()
+    val nextStep = synchronized(lock) {
+      if (pending.firstOrNull() != charUUID) return
+      pending.removeFirst()
+      takeNextStep()
+    }
+    nextStep()
   }
 
-  @Synchronized
   fun cancel() {
-    pending.clear()
+    synchronized(lock) { pending.clear() }
   }
 
-  @Synchronized
   fun close() {
-    closed = true
-    pending.clear()
+    synchronized(lock) {
+      closed = true
+      pending.clear()
+    }
   }
 
-  private fun subscribeNextOrComplete() {
+  // Callbacks run after the lock is released: they can reach code that stops the wallet and calls close()
+  private fun takeNextStep(): () -> Unit {
     val next = pending.firstOrNull()
-    if (next == null) onComplete() else subscribe(next)
+    return if (next == null) onComplete else { { subscribe(next) } }
   }
 }

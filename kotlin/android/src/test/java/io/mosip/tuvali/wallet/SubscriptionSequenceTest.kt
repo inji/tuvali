@@ -2,6 +2,7 @@ package io.mosip.tuvali.wallet
 
 import java.util.UUID
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubscriptionSequenceTest {
@@ -99,5 +100,36 @@ class SubscriptionSequenceTest {
     sequence.start(listOf(second))
 
     assertEquals(listOf(first, second), subscribeCalls)
+  }
+
+  @Test
+  fun `completes without holding its lock, so another thread can close it meanwhile`() {
+    var closedFromAnotherThread = false
+    lateinit var sequence: SubscriptionSequence
+    sequence = SubscriptionSequence({}, {
+      val closer = Thread { sequence.close() }.apply { start() }
+      closer.join(1_000)
+      closedFromAnotherThread = !closer.isAlive
+    })
+    sequence.start(listOf(first))
+
+    sequence.onResult(first)
+
+    assertTrue(closedFromAnotherThread)
+  }
+
+  @Test
+  fun `subscribes without holding its lock, so another thread can cancel it meanwhile`() {
+    var cancelledFromAnotherThread = false
+    lateinit var sequence: SubscriptionSequence
+    sequence = SubscriptionSequence({
+      val canceller = Thread { sequence.cancel() }.apply { start() }
+      canceller.join(1_000)
+      cancelledFromAnotherThread = !canceller.isAlive
+    }, {})
+
+    sequence.start(listOf(first))
+
+    assertTrue(cancelledFromAnotherThread)
   }
 }
